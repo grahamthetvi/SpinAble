@@ -21,6 +21,7 @@ Several tops also have an **add-on hex** on top, the same size as the hub's hex,
 | File | What it is |
 |---|---|
 | `spinable_platform_base.scad` | The base, all five tops and an example add-on. All settings are Customizer drop-downs. |
+| `firmware/spinable_smart/spinable_smart.ino` | Smart-build firmware for the XIAO RP2040. See [Firmware](#firmware). |
 | `README.md` | This guide. |
 
 Open the `.scad` file in OpenSCAD and go to **Window > Customizer**. Use **Which part** to pick a part, then render (F6) and export as STL, one part at a time. Each setting has a short explanation in the Customizer.
@@ -91,6 +92,7 @@ Please proofread the contracted versions before printing.
 - 4 × **10 mm round stick-on rubber bumpers**, 3 mm tall or less
 - 2 × small zip ties (3 mm wide or less), double-sided foam tape
 - 22 AWG stranded hookup wire (silicone is easiest), heat-shrink
+- 1 × **resettable fuse (polyfuse), 0.5 A hold / about 1 A trip, 16 V or higher**, radial leaded (Bourns MF-R050 style). It goes right after the battery's + lead. AA cells can push several amps into a pinched or shorted wire; the fuse opens and resets once the fault is gone. It does not trip on a motor stall (0.36 A at most).
 - For the launcher top: 1 × **M3 × 20 mm pan-head screw** and 1 × **M3 flat washer** (the arm's pivot). A self-tapping screw for plastic is best; a machine screw also cuts its own thread in the tower.
 
 ### Panel parts (both builds)
@@ -103,7 +105,7 @@ Please proofread the contracted versions before printing.
 | Part | Spec |
 |---|---|
 | Battery holder | **4 × AA**, side-by-side flat holder with wire leads, no built-in switch |
-| MOSFET | **IRLZ44N** (logic-level N-channel, TO-220) |
+| MOSFET | **NDP6020P** (logic-level P-channel, TO-220, fully on at −4.5 V gate, gate rating ±8 V). Alternate: FQP27P06 or IRF4905; those switch fine on fresh batteries but have a higher gate threshold (up to −4 V), so they may run weak as the cells drain. |
 | Diode | **1N5819** Schottky |
 | Resistors | 1 kΩ and 100 kΩ, ¼ W |
 | Capacitor | 0.1 µF ceramic (marked "104") |
@@ -118,6 +120,7 @@ Please proofread the contracted versions before printing.
 | Speed knob | **B10K linear potentiometer, 16 mm body, M7 bushing, 6 mm shaft**. Snap off the small locating tab. |
 | Knob | Fits a 6 mm shaft, with a raised pointer ridge for touch reading |
 | Capacitor | 0.1 µF ceramic ("104"), soldered across the motor terminals |
+| Diode | **1N5819** Schottky, from +V to the XIAO 5V pin (stripe toward the XIAO). It stops USB power from flowing back into the batteries and the driver. |
 | Optional | 3 V coin vibration motor on the driver's spare B channel, for a real "buzz" output. Keep its PWM at 65% or less so it sees about 3 V. |
 
 ## Wiring
@@ -126,20 +129,23 @@ Please proofread the contracted versions before printing.
 
 ### Simple build
 ```
-Battery + ──> Power toggle ──> +V
-+V ──> Motor (+)      Motor (–) ──> MOSFET Drain
-MOSFET Source ──> GND (battery –)
-1N5819 across motor: stripe to +V
+Battery + ──> Polyfuse ──> Power toggle ──> +V
+Battery – ──> GND
++V ──> P-MOSFET Source
+P-MOSFET Drain ──> Motor (+)      Motor (–) ──> GND
+1N5819 across motor: stripe to Motor (+)
 0.1 µF across motor terminals
 
-Jack TIP ──> 1 kΩ ──> MOSFET Gate          Jack SLEEVE ──> +V
-MOSFET Gate ──> 100 kΩ ──> GND   (holds motor off when switch is released)
+P-MOSFET Gate ──> 100 kΩ ──> +V   (holds motor off when switch is released)
+Jack TIP ──> 1 kΩ ──> P-MOSFET Gate        Jack SLEEVE ──> GND
 ```
-Pressing the switch connects +V to the gate through 1 kΩ, which turns the motor on. The switch carries about 6 mA.
+Pressing the switch pulls the gate toward GND through 1 kΩ, which turns the motor on. The switch carries well under 1 mA. The switch sleeve is on GND, the same as the smart build and as most switch-adapted devices, so a switch or cable that touches the jack's metal can't short +V. NDP6020P pins, facing the printed side, legs down: Gate, Drain, Source. Check your part's datasheet, because pinouts differ.
 
 ### Smart build
 ```
-Battery + ──> Power toggle ──> +V  ──> XIAO 5V pin  and  DRV8833 VIN (VCC on generic boards)
+Battery + ──> Polyfuse ──> Power toggle ──> +V
++V ──> DRV8833 VIN (VCC on generic boards)
++V ──> 1N5819 ──> XIAO 5V pin   (stripe toward the XIAO)
 Battery – ──> GND (XIAO GND, DRV8833 GND)
 
 Jack TIP    ──> XIAO D1   (INPUT_PULLUP, pressed = LOW)
@@ -152,7 +158,7 @@ Optional coin motor: BIN1 ──> XIAO D5 (PWM), BIN2 ──> XIAO D6, BOUT1/BOU
 ```
 At 4.5 V, the 270 RPM motor runs at about 200 RPM, and the knob trims it further.
 
-**Programming safety:** turn the power switch OFF before plugging USB into the XIAO. Seeed warns against connecting USB-C while a battery is connected.
+**Programming safety:** turn the power switch OFF before plugging USB into the XIAO. Seeed warns against connecting USB-C while a battery is connected. The 1N5819 on the 5V pin blocks USB power from reaching the batteries, but keep the switch off anyway.
 
 Leave a little slack in the switch-jack wires so the bottom plate can come off without unsoldering.
 
@@ -162,6 +168,17 @@ Leave a little slack in the switch-jack wires so the bottom plate can come off w
 - **Soft start:** ramp up over about 0.3 s so tops don't jump or fly off the hub.
 - **Speed knob:** sets the PWM duty from about 30% to 100%.
 - **Reverse:** the DRV8833 can reverse the motor. Use it later for a direction-change activity. The launcher only works in one direction and stalls in reverse.
+- **Run-time limit:** in momentary mode the motor stops after 60 s of continuous running, for a stuck switch or a student resting on it. Release the switch to reset. A switch held at power-up also has to be released before it works. This is a time limit only: there is no current sensing, so the firmware can't tell when the motor is stalled.
+
+### Firmware
+
+`firmware/spinable_smart/spinable_smart.ino` implements the behavior above. It has not been run on hardware yet.
+
+1. In the Arduino IDE, add the **Raspberry Pi Pico/RP2040** board package by Earle Philhower and pick **Seeed XIAO RP2040**. (Seeed's mbed-based package also compiles it, at the default PWM frequency, which can make the motor whine.)
+2. Turn the SpinAble power switch OFF, plug in USB, and upload.
+3. Open the Serial Monitor at 115200 to see `[run]` messages as you press the switch.
+
+The settings at the top of the file are the timed-run length (`RUN_TIME_MS`, 5 s), soft start (`SOFT_START_MS`, 0.3 s), the run-time limit (`MAX_HOLD_MS`, 60 s) and the slowest knob speed (`MIN_DUTY_PCT`, 30%). The optional coin motor pins are held off.
 
 ---
 
@@ -215,7 +232,7 @@ Open the `.scad` file, pick the part in **Which part**, render (F6), and export 
 1. Print the lid in PETG. **Print-ready** puts it top-down, so the flap is the first layers.
 2. Put the rotor on the hex. Set the housing into the locking groove.
 3. Line the lid's key up with the notch in the housing wall. Press the lid down until the fingers click into the groove. To take it off, lift the edge firmly.
-4. Have the student rest a hand flat on the lid. Pressing hard right on the flap damps the buzz and can stall the motor. That does no harm, and it starts again when the hand lifts.
+4. Have the student rest a hand flat on the lid. Pressing hard right on the flap damps the buzz and can stall the motor. A short stall is fine for this low-power motor, and it starts again when the hand lifts. A long stall heats the motor and drains the batteries, so if the buzz stops for more than a few seconds, ask the student to lift their hand. The smart build also stops after its 60 s run-time limit; the simple build has no limit.
 
 It hums out loud as well as buzzing. If the buzz is too weak, or the motor slows down, reprint the lid with **Rumble flap** set stronger or lighter.
 
@@ -292,7 +309,7 @@ The ticker rotor, the up-down cam and the launcher cam each have an add-on hex o
 ## Known limits of this sketch
 - N20 dimensions vary by seller. The fit-test coupon catches this before you print the 140 mm shell.
 - The electronics have no printed mounts yet; use foam tape.
-- The smart-build firmware isn't written yet. The behavior spec above is ready for it.
+- The smart-build firmware is written but has not been run on hardware. Neither wiring diagram has been built yet.
 - With the 120 mm base or very rounded corners, the front braille labels can crowd each other. OpenSCAD prints a warning when this happens; switch to contracted labels or a larger base.
 - The up-and-down housing is a tall print (about 82 mm). The cam is about 34 g solid and balances to within about 3 g·mm. Neither needs support. The only flat overhang on any housing is the 1.2 mm land beside the skirt.
 - The rumble and launch tops have only been checked in software (fit, collisions, overhangs). Their spring forces and motor loads are estimates from PETG numbers. Expect to adjust **Rumble flap** or **Launcher spring** after the first print.
